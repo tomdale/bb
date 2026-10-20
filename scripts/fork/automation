@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/fork/automation
+
+Starts scripts/fork/supervise.mjs in its own session and returns at once, so
+the bb script automation that runs this command finishes within its time limit
+while the supervisor syncs, hands failures to integration threads, and deploys
+bb Personal. Prints the supervisor's pid and log path, or the pid of a
+supervisor that is still running.
+
+The supervisor reads BB_FORK_SYNC_PROJECT, BB_FORK_SYNC_ENVIRONMENT, and
+BB_FORK_SYNC_PARENT_THREAD from the automation's script variables, and BB_CLI
+from the automation runtime. Logs live in
+${XDG_STATE_HOME:-~/.local/state}/bb-fork-sync/supervisor-*.log.
+EOF
+}
+
+if (($#)); then
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    *) printf 'Unknown option: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
+  esac
+fi
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/bb-fork-sync"
+mkdir -p "$state_dir"
+lock="$state_dir/supervisor.lock"
+
+if [[ -f $lock ]]; then
+  pid=$(<"$lock")
+  if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    printf 'The fork sync supervisor is still running (pid %s).\n' "$pid"
+    exit 0
+  fi
+fi
+
+# Automations inherit the bb server's environment, including NODE_ENV=production
+# and Electron flags; the supervisor gets only what git, Proto, and bb need.
+env_args=("PATH=$HOME/.local/share/proto/bin:$HOME/.local/share/proto/shims:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin")
+for name in HOME USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TMPDIR SSH_AUTH_SOCK PROTO_HOME XDG_STATE_HOME \
+  BB_CLI BB_SERVER_URL BB_FORK_SYNC_PROJECT BB_FORK_SYNC_ENVIRONMENT BB_FORK_SYNC_PARENT_THREAD \
+  BB_FORK_SYNC_MODEL BB_FORK_SYNC_REASONING; do
+  if [[ -n ${!name:-} ]]; then env_args+=("$name=${!name}"); fi
+done
+
+find "$state_dir" -maxdepth 1 -name 'supervisor-*.log' -mtime +30 -delete
+log="$state_dir/supervisor-$(date +%Y-%m-%dT%H%M%S).log"
+
+# The automation stops its script's process group as soon as this script
+# exits, so the supervisor must be in a session of its own before then: perl
+# forks it into a new session and reports its pid on fd 3 only once it has
+# left this process group.
+detach='
+  use POSIX ();
+  my $pid = fork() // die "fork: $!\n";
+  if ($pid == 0) {
+    POSIX::close(3);
+    POSIX::setsid() >= 0 or die "setsid: $!\n";
+    exec @ARGV or die "exec: $!\n";
+  }
+  for (1 .. 200) {
+    last if getpgrp($pid) != getpgrp(0);
+    select(undef, undef, undef, 0.05);
+  }
+  die "the supervisor did not leave the process group\n" if getpgrp($pid) == getpgrp(0);
+  open(my $out, ">&=", 3) or die "fd 3: $!\n";
+  print $out "$pid\n";
+'
+cd "$repo"
+pid=$(env -i "${env_args[@]}" /usr/bin/perl -e "$detach" node "$repo/scripts/fork/supervise.mjs" 3>&1 </dev/null >>"$log" 2>&1) ||
+  { printf 'Could not start the fork sync supervisor; log: %s\n' "$log" >&2; exit 1; }
+printf 'Started the fork sync supervisor (pid %s); log: %s\n' "$pid" "$log"
