@@ -77,7 +77,69 @@ globally. It disables signing in the temporary repositories tests create.
   shared repository helper `tests/integration/helpers/seed.ts`.
 - Check: `pnpm exec turbo run test --filter=@bb/server --filter=bb-plugin-environment-git-worktree --filter=@bb/integration-tests`.
 
+### fork-sync
+
+Adds `scripts/fork/sync`, which performs the sync described below, and the
+supervisor that runs it every morning. A bb script automation runs
+`scripts/fork/automation` from the `personal` checkout; that command starts
+`scripts/fork/supervise.mjs` in its own session and returns, because a sync
+with verification outlasts the automation's 15-minute limit. The supervisor:
+
+1. Runs `scripts/fork/sync`.
+2. When the sync fails, starts an integration thread from
+   `scripts/fork/prompts/integration.md` as a child of the Fork sync thread,
+   waits for it, and checks that `origin/personal` then contains the
+   `upstream/main` commit the sync tried. It archives a successful thread and
+   sends a push notification; a thread that is blocked, asks a question, fails,
+   or runs past four hours is retitled `Fork sync blocked: …`, pinned, and
+   announced with a push notification. While such a thread is open, the
+   supervisor starts no new integration thread.
+3. Once `origin/personal` contains upstream, deploys it with
+   `deploy-personal-app.mjs --wait-timeout 120 --warn-minutes 5` from the
+   scratch worktree, unless `last-deploy.json` already records a successful
+   deploy of that commit. When a deploy fails or rolls back, the supervisor
+   starts a pinned diagnosis thread from `scripts/fork/prompts/deploy.md`.
+
+After a successful sync or deploy, the supervisor archives the finished
+threads that stage started on earlier runs. The Fork sync thread, started once
+from `scripts/fork/prompts/home.md`, is the parent of every thread the
+supervisor starts, and its agent creates the deploy hold file when Tom asks to
+postpone a restart. The supervisor archives it at the end of a run when no
+child thread is open, and unarchives it before starting a child; the deploy
+unarchives it before sending its warning. The automation's script variables give the bb project, the
+environment for children, and the Fork sync thread as
+`BB_FORK_SYNC_PROJECT`, `BB_FORK_SYNC_ENVIRONMENT`, and
+`BB_FORK_SYNC_PARENT_THREAD`. Logs and `children.json` live in
+`${XDG_STATE_HOME:-~/.local/state}/bb-fork-sync/`. Depends on personal-deploy.
+
+- Upstream status: fork-only.
+- Owned files: `scripts/fork/{sync,automation,supervise.mjs,supervise.test.mjs}`
+  and `scripts/fork/prompts/`.
+- Check: `node --test scripts/fork/supervise.test.mjs`, `bash -n
+  scripts/fork/automation`, and `scripts/fork/sync --onto <ref> --no-verify`
+  against a test commit on top of `upstream/main`.
+
 ## Syncing with upstream
+
+`scripts/fork/sync` runs the whole sync. It prints nothing when
+`origin/personal` already contains `upstream/main`, whatever local `personal`
+holds. When a sync is due and local `personal` has commits that are not on
+`origin/personal`, it fails without changing anything. Otherwise it:
+
+1. Rebases `origin/personal` onto `upstream/main` in a scratch worktree under
+   `${XDG_STATE_HOME:-~/.local/state}/bb-fork-sync/`, replaying recorded
+   conflict resolutions with rerere. The rebased commits are not signed.
+2. Fails if the list of `Fork-Patch` changes changed, or if any change now adds
+   or removes different lines than before.
+3. Runs `pnpm install --frozen-lockfile`, the workspace typecheck, and the tests
+   of every package the fork touches, retrying the tests once.
+4. Tags the previous `personal` as `personal/<date>`, force-pushes `personal`
+   and the tag, and sets `origin/main` to `upstream/main`.
+5. Moves the local `personal` and `main` branches. A checkout of `personal` is
+   reset to the new commits only when it is clean and was at the previous tip.
+
+When it fails, nothing is pushed, and it prints the reason and a log path. To
+sync by hand:
 
 ```sh
 git fetch upstream
@@ -92,7 +154,8 @@ git push origin upstream/main:main
 
 The tag records the previous state, so a bad sync can be reset to it. Read the
 `range-diff` output before pushing: a change that grew or lost lines it did not
-have before means a conflict was resolved wrongly.
+have before means a conflict was resolved wrongly. Conflicts resolved by hand
+are recorded by rerere, so the next automated sync replays them.
 
 When resolving a conflict, combine both sides. Never resolve by taking a whole
 file from one side, because that silently reverts whichever side was dropped.
