@@ -48,9 +48,14 @@ upstream desktop updates. The user-facing description is in
 ### personal-deploy
 
 Adds `pnpm --filter @bb/desktop run deploy:personal`. It rebuilds and smokes
-Personal, waits until no thread is busy, then replaces and relaunches
+Personal, waits until no thread is busy (at most 20 minutes, then it goes
+ahead and interrupts the threads still running), then replaces and relaunches
 `/Applications/bb Personal.app`. If the new build does not come up, it rolls
-back to the previous bundle. Depends on desktop-profiles.
+back to the previous bundle. With `--warn-minutes <n>`, the deploy sends a
+push notification when the wait runs out and forces the restart `n` minutes
+later. A `hold` file created in the deploy state directory before then makes
+it wait for an idle moment for up to 12 hours instead, and then end as
+`postponed`. Depends on desktop-profiles.
 
 - Upstream status: fork-only.
 - Owned files: `apps/desktop/scripts/deploy-personal-app.mjs`,
