@@ -6,11 +6,11 @@ import { unified } from "unified";
 import {
   buildMessageDirectiveRegistry,
   MESSAGE_DIRECTIVE_MOUNT_LIMIT,
-  normalizeDirectiveAttributes,
   reconstructDirectiveSource,
   remarkMessageDirectives,
   type MountedMessageDirective,
 } from "./markdown-message-directives";
+import { normalizeDirectiveAttributes } from "./markdown-message-block-parts";
 import type { PluginMessageDirectiveSlot } from "@/lib/plugin-slots";
 
 function DirectiveStub(_props: PluginMessageDirectiveProps) {
@@ -52,6 +52,7 @@ describe("buildMessageDirectiveRegistry", () => {
 
     expect(registry.directives.get("task")).toEqual({
       status: "collision",
+      kinds: ["directive"],
       pluginIds: ["tasks", "tasks-plus"],
     });
     expect(registry.directives.get("chart")?.status).toBe("ok");
@@ -80,6 +81,40 @@ describe("buildMessageDirectiveRegistry", () => {
         boot: { ...settled, settledOnce: false },
       }).directives.get("task"),
     ).toEqual({ status: "loading" });
+  });
+});
+
+describe("buildMessageDirectiveRegistry with message blocks", () => {
+  it("shares one namespace between directives and blocks and gives a shared name no winner", () => {
+    const block = {
+      pluginId: "blocks",
+      generation: 1,
+      name: "reply",
+      versions: [1],
+      parse: () => ({ ok: true as const, data: null }),
+      toText: () => "",
+      component: () => null,
+    };
+    const registry = buildMessageDirectiveRegistry(
+      [slot({ id: "reply", pluginId: "directives" })],
+      {
+        unclaimed: "literal",
+        picks: {},
+        boot: { bbPluginIds: new Set(), settledOnce: true },
+        blocks: [block, { ...block, name: "card" }],
+      },
+    );
+
+    expect(registry.directives.get("reply")).toEqual({
+      status: "collision",
+      kinds: ["block", "directive"],
+      pluginIds: ["blocks", "directives"],
+    });
+    expect(registry.directives.get("card")).toEqual({
+      status: "ok",
+      kind: "block",
+      slot: expect.objectContaining({ name: "card", pluginId: "blocks" }),
+    });
   });
 });
 
@@ -116,6 +151,7 @@ describe("remarkMessageDirectives containers", () => {
       .use(remarkParse)
       .use(remarkDirective)
       .use(remarkMessageDirectives, {
+        blockMounts: [],
         indexBase: 0,
         limit: MESSAGE_DIRECTIVE_MOUNT_LIMIT,
         mounts,
@@ -127,6 +163,8 @@ describe("remarkMessageDirectives containers", () => {
             boot: { bbPluginIds: new Set(), settledOnce: true },
           },
         ),
+        sourceOffset: 0,
+        topLevel: true,
       });
     const tree = processor.parse(source);
     processor.runSync(tree, source);
