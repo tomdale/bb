@@ -9,6 +9,7 @@ import { useExclusiveBootState } from "@/lib/plugin-replacement-preference";
 import { usePluginFrontendsSettled } from "@/lib/plugin-frontend-boot-state";
 import {
   usePluginSlotKind,
+  type PluginMessageBlockSlot,
   type PluginMessageDirectiveSlot,
 } from "@/lib/plugin-slots";
 import {
@@ -28,6 +29,7 @@ import {
 
 interface MessageDirectiveRegistryInputs {
   bbPluginIds: ReadonlySet<string>;
+  blocks: readonly PluginMessageBlockSlot[];
   picks: Readonly<Record<string, string>>;
   settledOnce: boolean;
   slots: readonly PluginMessageDirectiveSlot[];
@@ -46,6 +48,7 @@ function resolveMessageDirectiveRegistry(
   if (
     latest !== null &&
     latest.inputs.bbPluginIds === inputs.bbPluginIds &&
+    latest.inputs.blocks === inputs.blocks &&
     latest.inputs.picks === inputs.picks &&
     latest.inputs.settledOnce === inputs.settledOnce &&
     latest.inputs.slots === inputs.slots &&
@@ -57,6 +60,7 @@ function resolveMessageDirectiveRegistry(
     unclaimed: inputs.unclaimed,
     picks: inputs.picks,
     boot: { bbPluginIds: inputs.bbPluginIds, settledOnce: inputs.settledOnce },
+    blocks: inputs.blocks,
   });
   latestMessageDirectiveRegistry = { inputs, registry };
   return registry;
@@ -68,6 +72,7 @@ export function MessageSlotRegistriesProvider({
   children: ReactNode;
 }) {
   const messageDirectiveSlots = usePluginSlotKind("messageDirectives");
+  const messageBlockSlots = usePluginSlotKind("messageBlocks");
   const codeFenceRendererSlots = usePluginSlotKind("codeFenceRenderers");
   const directivePicks = useAtomValue(messageDirectivePicksAtom);
   const codeFencePicks = useAtomValue(codeFencePicksAtom);
@@ -75,6 +80,7 @@ export function MessageSlotRegistriesProvider({
   const settled = usePluginFrontendsSettled();
   const messageDirectiveRegistry = resolveMessageDirectiveRegistry({
     bbPluginIds,
+    blocks: messageBlockSlots,
     picks: directivePicks,
     settledOnce,
     slots: messageDirectiveSlots,
