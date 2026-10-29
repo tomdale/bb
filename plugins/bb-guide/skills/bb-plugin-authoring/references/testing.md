@@ -233,7 +233,8 @@ await contentScripts.lifecycle.dispose();
 `loadPluginApp` validates registrations with the host's own rules (slot id
 patterns, settingsSection optional title, navPanel path,
 fileOpener extensions, code-fence renderer languages (exposed as
-`app.codeFenceRenderers`), command shortcuts and composer-command scopes
+`app.codeFenceRenderers`), message block names and versions (exposed as
+`app.messageBlocks`), command shortcuts and composer-command scopes
 (`app.commands`, `app.composerCommands`; call their `isAvailable` and `run`
 with `experimental_makeActionContext()`), and content-script ids/mount
 functions) and returns them typed with defaults filled. `mountPluginContentScripts` mirrors ordered
