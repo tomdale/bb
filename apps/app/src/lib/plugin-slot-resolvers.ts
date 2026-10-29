@@ -14,6 +14,7 @@ import type {
   PluginCodeFenceRendererSlot,
   PluginComposerCustomizationSlot,
   PluginFileOpenerSlot,
+  PluginMessageBlockSlot,
   PluginMessageDirectiveSlot,
   PluginPendingInteractionSlot,
   PluginTimelineRendererSlot,
@@ -240,11 +241,18 @@ export function resolveTimelineRenderer(
   );
 }
 
+export type MessageNameClaimantKind = "directive" | "block";
+
 export type ResolvedMessageDirective =
-  | { status: "ok"; slot: PluginMessageDirectiveSlot }
+  | { status: "ok"; kind: "directive"; slot: PluginMessageDirectiveSlot }
+  | { status: "ok"; kind: "block"; slot: PluginMessageBlockSlot }
   | { status: "loading" }
   | { status: "literal" }
-  | { status: "collision"; pluginIds: readonly string[] };
+  | {
+      status: "collision";
+      kinds: readonly MessageNameClaimantKind[];
+      pluginIds: readonly string[];
+    };
 
 function groupClaimants<Slot>(
   registrations: readonly Slot[],
@@ -274,12 +282,33 @@ export function resolveMessageDirectiveRegistry(
   registrations: readonly PluginMessageDirectiveSlot[],
   picks: Readonly<Record<string, string>>,
   boot: ExclusiveBootState,
+  blocks: readonly PluginMessageBlockSlot[] = [],
 ): ReadonlyMap<string, ResolvedMessageDirective> {
   const resolved = new Map<string, ResolvedMessageDirective>();
-  for (const [name, claimants] of groupClaimants(
+  const blocksByName = groupClaimants(blocks, (block) => [block.name]);
+  const directivesByName = groupClaimants(
     registrations,
     (registration) => [registration.id],
-  )) {
+  );
+  for (const [name, blockClaimants] of blocksByName) {
+    const directiveClaimants = directivesByName.get(name) ?? [];
+    const [only] = blockClaimants;
+    if (
+      only !== undefined &&
+      blockClaimants.length === 1 &&
+      directiveClaimants.length === 0
+    ) {
+      resolved.set(name, { status: "ok", kind: "block", slot: only });
+      continue;
+    }
+    resolved.set(name, {
+      status: "collision",
+      kinds: directiveClaimants.length > 0 ? ["block", "directive"] : ["block"],
+      pluginIds: distinctPluginIds([...blockClaimants, ...directiveClaimants]),
+    });
+  }
+  for (const [name, claimants] of directivesByName) {
+    if (blocksByName.has(name)) continue;
     const directive = resolveExclusive({
       claimants,
       pick: picks[name] ?? AUTOMATIC_REPLACEMENT_PROVIDER,
@@ -289,7 +318,11 @@ export function resolveMessageDirectiveRegistry(
     });
     switch (directive.kind) {
       case "plugin":
-        resolved.set(name, { status: "ok", slot: directive.registration });
+        resolved.set(name, {
+          status: "ok",
+          kind: "directive",
+          slot: directive.registration,
+        });
         break;
       case "loading":
         resolved.set(name, { status: "loading" });
@@ -300,6 +333,7 @@ export function resolveMessageDirectiveRegistry(
       case "contested":
         resolved.set(name, {
           status: "collision",
+          kinds: ["directive"],
           pluginIds: distinctPluginIds(claimants),
         });
         break;

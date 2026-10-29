@@ -27,6 +27,7 @@ export function MessageSlotRegistriesProvider({
   children: ReactNode;
 }) {
   const messageDirectiveSlots = usePluginSlotKind("messageDirectives");
+  const messageBlockSlots = usePluginSlotKind("messageBlocks");
   const codeFenceRendererSlots = usePluginSlotKind("codeFenceRenderers");
   const directivePicks = useAtomValue(messageDirectivePicksAtom);
   const codeFencePicks = useAtomValue(codeFencePicksAtom);
@@ -38,8 +39,16 @@ export function MessageSlotRegistriesProvider({
         unclaimed: settled ? "literal" : "hold",
         picks: directivePicks,
         boot: { bbPluginIds, settledOnce },
+        blocks: messageBlockSlots,
       }),
-    [bbPluginIds, directivePicks, messageDirectiveSlots, settled, settledOnce],
+    [
+      bbPluginIds,
+      directivePicks,
+      messageBlockSlots,
+      messageDirectiveSlots,
+      settled,
+      settledOnce,
+    ],
   );
   const codeFenceRendererRegistry = useMemo(
     () =>
