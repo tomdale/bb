@@ -134,6 +134,23 @@ Verification always sets `BB_RUN_REAL_FRP_TESTS=0`.
 - Check: `node --test scripts/fork/test-policy.test.mjs` and
   `bash -n scripts/fork/sync`.
 
+### acp-steer-message-break
+
+When a queued steer continues a running ACP turn, the shared ACP bridge marks
+the prompt boundary even when the agent finished the steered-away prompt
+before it saw the cancel request. Upstream marks it only when that prompt
+stops as cancelled, so in that race the last text of the steered-away prompt
+and the next reply run together in one message (`…must satisfy.:::reply{…}`),
+and a reply block that should start on its own line does not render.
+Upstream's translator closes the open assistant, reasoning, and tool items at
+the boundary. Plugins that bundle the published SDK's bridge, such as fx, get
+this only once they build against an SDK that includes it.
+
+- Upstream status: candidate.
+- Upstream files: `packages/provider-bridge-acp/src/bridge/bridge.ts` and its
+  test.
+- Check: `pnpm exec turbo run typecheck lint test --filter=@bb/provider-bridge-acp`.
+
 ## Syncing with upstream
 
 `scripts/fork/sync` runs the whole sync. It prints nothing when
