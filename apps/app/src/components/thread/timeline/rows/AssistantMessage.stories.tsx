@@ -202,6 +202,7 @@ export function Overview() {
             showActions={true}
             mobileActionDisplay="inline"
             streaming={false}
+            textComplete={true}
             timestamp={0}
           />
         </TimelineStage>
@@ -221,6 +222,7 @@ export function Overview() {
             showActions={true}
             mobileActionDisplay="inline"
             streaming={false}
+            textComplete={true}
             timestamp={0}
           />
         </TimelineStage>
@@ -282,6 +284,7 @@ export function ActionOverflow() {
               showActions={true}
               mobileActionDisplay="inline"
               streaming={false}
+              textComplete={true}
               timestamp={0}
               composerHost={promptDraft.composerHost}
               canFork
@@ -305,6 +308,7 @@ export function ActionOverflow() {
             showActions={true}
             mobileActionDisplay="inline"
             streaming={false}
+            textComplete={true}
             timestamp={0}
             composerHost={promptDraft.composerHost}
             canFork
