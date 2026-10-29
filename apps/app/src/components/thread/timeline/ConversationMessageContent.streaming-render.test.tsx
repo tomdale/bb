@@ -86,6 +86,7 @@ function assistant(
       threadId="thr_stream"
       turnId="turn_stream"
       streaming={streaming}
+      textComplete={!streaming}
       showActions={showActions}
       actions={showActions ? coreActions(text, streaming) : undefined}
       mobileActionDisplay="inline"
