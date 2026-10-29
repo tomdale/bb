@@ -67,6 +67,7 @@ export const PLUGIN_APP_COMPONENT_FIELDS: {
   composers: ["component"],
   messageDirectives: ["component"],
   codeFenceRenderers: ["component"],
+  messageBlocks: ["component"],
   messageActions: [],
   messageMetadata: ["component"],
   commandPaletteActions: [],
