@@ -136,7 +136,11 @@ const MESSAGE_DIRECTIVE_REGISTRY: MessageDirectiveRegistry = {
   directives: new Map([
     [
       "inline-vis",
-      { status: "collision", pluginIds: ["plugin-a", "plugin-b"] },
+      {
+        status: "collision",
+        kinds: ["directive"],
+        pluginIds: ["plugin-a", "plugin-b"],
+      },
     ],
   ]),
   unclaimed: "literal",
