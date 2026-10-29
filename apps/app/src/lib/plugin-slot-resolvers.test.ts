@@ -156,7 +156,11 @@ describe("keyed renderer resolvers", () => {
         {},
         SETTLED_BOOT,
       ).get("card"),
-    ).toEqual({ status: "collision", pluginIds: ["alpha", "zeta"] });
+    ).toEqual({
+      status: "collision",
+      kinds: ["directive"],
+      pluginIds: ["alpha", "zeta"],
+    });
   });
 });
 
