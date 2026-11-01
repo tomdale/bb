@@ -5,6 +5,7 @@ import {
   THREAD_JUMP_APP_COMMAND_IDS,
   applyAppKeybindingOverrides,
   appKeybindingOverridesSchema,
+  bindingContextsOverlap,
   isAppKeybindingAvailableForClient,
   matchesAppShortcut,
 } from "@bb/domain";
@@ -32,18 +33,6 @@ function shortcutIdentity(
     alt: shortcut.alt,
     shift: shortcut.shift,
   });
-}
-
-function bindingContextsOverlap(
-  left: ReturnType<typeof applyAppKeybindingOverrides>[number],
-  right: ReturnType<typeof applyAppKeybindingOverrides>[number],
-): boolean {
-  const leftAll = new Set(left.when.all);
-  const rightAll = new Set(right.when.all);
-  return (
-    !left.when.none.some((context) => rightAll.has(context)) &&
-    !right.when.none.some((context) => leftAll.has(context))
-  );
 }
 
 function commandPair(left: string, right: string): string {
@@ -281,6 +270,31 @@ describe("app keybindings", () => {
       intentionalCommandPairs.map((pair) => `${client.name}:${pair}`),
     );
     expect([...actualCollisions].sort()).toEqual(allowedCollisions.sort());
+  });
+
+  it("serves the thread.copyLink default from system config", async () => {
+    await withTestHarness(async (harness) => {
+      const response = await harness.app.request("/api/v1/system/config");
+      expect(response.status).toBe(200);
+      const config = systemConfigResponseSchema.parse(await readJson(response));
+      expect(
+        config.keybindings.find(
+          (binding) => binding.command === "thread.copyLink",
+        ),
+      ).toEqual({
+        command: "thread.copyLink",
+        desktopOnly: false,
+        shortcut: {
+          key: "l",
+          mod: true,
+          meta: false,
+          control: false,
+          alt: false,
+          shift: false,
+        },
+        when: { all: ["mainSurface"], none: ["modalOpen", "browserFocus"] },
+      });
+    });
   });
 
   it.each([

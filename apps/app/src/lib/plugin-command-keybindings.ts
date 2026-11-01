@@ -1,5 +1,6 @@
 import {
   applyAppKeybindingOverrides,
+  bindingContextsOverlap,
   isAppKeybindingAvailableForClient,
   isMacKeyboardPlatform,
   keyboardPlatform,
@@ -71,7 +72,8 @@ export function resolvePluginCommandDefaults(
           !candidate.command.startsWith("plugin:") ||
           bundledCommands.has(candidate.command)) &&
         shortcutsConflict(shortcut, candidate.shortcut, platform) &&
-        canAppKeybindingsFireTogether(binding, candidate),
+        canAppKeybindingsFireTogether(binding, candidate) &&
+        bindingContextsOverlap(binding, candidate),
     );
     if (collisions.length === 0) return binding;
     conflicts.set(binding.command, [
