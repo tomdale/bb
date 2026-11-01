@@ -4,12 +4,14 @@ import { useThreadActionEntries } from "@/lib/thread-actions/thread-action-regis
 import { usePaneContext } from "./PaneContext";
 
 const PANE_THREAD_ACTION_COMMANDS = [
+  "thread.copyLink",
   "thread.pin",
   "thread.markRead",
   "thread.archive",
 ] as const;
 
 const PANE_THREAD_ACTION_KEYS = [
+  `${CORE_PLUGIN_ID}/copyLink`,
   `${CORE_PLUGIN_ID}/pin`,
   `${CORE_PLUGIN_ID}/read`,
   `${CORE_PLUGIN_ID}/archive`,
