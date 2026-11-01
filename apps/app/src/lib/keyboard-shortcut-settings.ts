@@ -6,6 +6,8 @@ import {
 import {
   QUESTION_ACTION_APP_COMMAND_IDS,
   QUESTION_SELECT_APP_COMMAND_IDS,
+  applyAppKeybindingOverrides,
+  bindingContextsOverlap,
   isAppKeybindingAvailableForClient,
   keyboardPlatform,
   keyboardPlatformSchema,
@@ -189,6 +191,7 @@ export function getShortcutConflicts(
   isDesktop: boolean,
   platform: string,
 ): KeyboardCommandId[] {
+  const client = { isDesktop, platform };
   const shortcut = getCommandShortcut(
     defaults,
     overrides,
@@ -197,9 +200,14 @@ export function getShortcutConflicts(
     platform,
   );
   if (shortcut === null) return [];
-  const commandBindings = defaults.filter(
+
+  const effective = applyAppKeybindingOverrides(defaults, overrides).filter(
+    (binding) => isAppKeybindingAvailableForClient(binding, client),
+  );
+  const commandBindings = effective.filter(
     (binding) => binding.command === command,
   );
+
   return [...new Set(defaults.map((binding) => binding.command))].filter(
     (candidate) => {
       if (candidate === command) return false;
@@ -210,16 +218,24 @@ export function getShortcutConflicts(
         isDesktop,
         platform,
       );
-      return (
-        candidateShortcut !== null &&
-        shortcutsConflict(shortcut, candidateShortcut, platform) &&
-        defaults.some(
-          (candidateBinding) =>
-            candidateBinding.command === candidate &&
-            commandBindings.some((binding) =>
-              canAppKeybindingsFireTogether(binding, candidateBinding),
-            ),
-        )
+      if (
+        candidateShortcut === null ||
+        !shortcutsConflict(shortcut, candidateShortcut, platform)
+      ) {
+        return false;
+      }
+      const candidateBindings = effective.filter(
+        (binding) => binding.command === candidate,
+      );
+      if (commandBindings.length === 0 || candidateBindings.length === 0) {
+        return true;
+      }
+      return commandBindings.some((left) =>
+        candidateBindings.some(
+          (right) =>
+            canAppKeybindingsFireTogether(left, right) &&
+            bindingContextsOverlap(left, right),
+        ),
       );
     },
   );
