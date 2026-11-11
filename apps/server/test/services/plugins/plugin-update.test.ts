@@ -114,6 +114,8 @@ beforeAll(async () => {
   await git(seedRepo, ["init", "-q", "-b", "main"]);
   await git(seedRepo, ["config", "user.email", "test@example.com"]);
   await git(seedRepo, ["config", "user.name", "Test"]);
+  await git(seedRepo, ["config", "commit.gpgSign", "false"]);
+  await git(seedRepo, ["config", "tag.gpgSign", "false"]);
   await commitPlugin(seedRepo, "1.0.0");
 
   const tagged = join(seedDir, "tagged");
@@ -121,6 +123,8 @@ beforeAll(async () => {
   await git(tagged, ["init", "-q", "-b", "main"]);
   await git(tagged, ["config", "user.email", "test@example.com"]);
   await git(tagged, ["config", "user.name", "Test"]);
+  await git(tagged, ["config", "commit.gpgSign", "false"]);
+  await git(tagged, ["config", "tag.gpgSign", "false"]);
   await writeFile(
     join(tagged, "package.json"),
     JSON.stringify({
@@ -592,6 +596,8 @@ describe("plugin update service and routes", () => {
     await git(repo, ["init", "-q", "-b", "main"]);
     await git(repo, ["config", "user.email", "test@example.com"]);
     await git(repo, ["config", "user.name", "Test"]);
+    await git(repo, ["config", "commit.gpgSign", "false"]);
+    await git(repo, ["config", "tag.gpgSign", "false"]);
     await writeFile(
       join(repo, "plugins", "updater", "server.ts"),
       "export default function plugin() {}",
