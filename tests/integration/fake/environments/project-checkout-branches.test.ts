@@ -44,6 +44,8 @@ async function cloneWithDevBranch(
     cwd: clone,
     args: ["config", "user.name", "BB Integration Tests"],
   });
+  await runGit({ cwd: clone, args: ["config", "commit.gpgSign", "false"] });
+  await runGit({ cwd: clone, args: ["config", "tag.gpgSign", "false"] });
   return clone;
 }
 
