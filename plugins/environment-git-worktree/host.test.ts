@@ -36,6 +36,8 @@ let clonedRepositoryTemplate: string;
 beforeAll(async () => {
   repositoryTemplate = await mkdtemp(join(tmpdir(), "bb-worktree-template-"));
   await git(repositoryTemplate, "init", "--initial-branch=main");
+  await git(repositoryTemplate, "config", "commit.gpgSign", "false");
+  await git(repositoryTemplate, "config", "tag.gpgSign", "false");
   await writeFile(join(repositoryTemplate, "README.md"), "hello\n");
   await git(repositoryTemplate, "add", ".");
   await git(repositoryTemplate, "commit", "-m", "initial");
@@ -47,6 +49,8 @@ beforeAll(async () => {
   await cp(repositoryTemplate, sourcePath, { recursive: true });
   await git(sourcePath, "branch", "release");
   await git(clonedRepositoryTemplate, "clone", sourcePath, clone);
+  await git(clone, "config", "commit.gpgSign", "false");
+  await git(clone, "config", "tag.gpgSign", "false");
   await git(clone, "remote", "set-url", "origin", "../repo");
 });
 
@@ -519,6 +523,8 @@ describe.concurrent("worktree host entry", () => {
         await createSourceRepository(onTestFinished);
       const clone = join(root, "clone");
       await git(root, "clone", sourcePath, clone);
+      await git(clone, "config", "commit.gpgSign", "false");
+      await git(clone, "config", "tag.gpgSign", "false");
       await writeFile(join(clone, "local.txt"), "local work\n");
       await git(clone, "add", ".");
       await git(clone, "commit", "-m", "local work");

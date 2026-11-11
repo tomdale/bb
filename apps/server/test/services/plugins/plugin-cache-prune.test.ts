@@ -390,6 +390,8 @@ describe("git plugin cache lifecycle", () => {
     await git(["init", "-q", "-b", "main"]);
     await git(["config", "user.email", "test@example.com"]);
     await git(["config", "user.name", "Test"]);
+    await git(["config", "commit.gpgSign", "false"]);
+    await git(["config", "tag.gpgSign", "false"]);
     await commitPlugin("1.0.0");
     service = createPluginService({
       aiServices: createAiServiceRegistry(),
