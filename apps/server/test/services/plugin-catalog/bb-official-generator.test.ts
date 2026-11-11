@@ -212,6 +212,8 @@ describe("bb-official marketplace generator", () => {
       cwd: root,
     });
     await run("git", ["config", "user.name", "Test"], { cwd: root });
+    await run("git", ["config", "commit.gpgSign", "false"], { cwd: root });
+    await run("git", ["config", "tag.gpgSign", "false"], { cwd: root });
     await writeFile(path.join(pluginDirectory, "file.txt"), "one");
     await run("git", ["add", "."], { cwd: root });
     await run("git", ["commit", "-qm", "first"], {
@@ -280,6 +282,8 @@ describe("bb-official marketplace generator", () => {
       cwd: origin,
     });
     await run("git", ["config", "user.name", "Test"], { cwd: origin });
+    await run("git", ["config", "commit.gpgSign", "false"], { cwd: origin });
+    await run("git", ["config", "tag.gpgSign", "false"], { cwd: origin });
     await run("git", ["add", "."], { cwd: origin });
     await run("git", ["commit", "-qm", "initial"], { cwd: origin });
     await writeFile(

@@ -74,6 +74,14 @@ export async function createTestGitRepo(
     cwd: options.repoDir,
     args: ["config", "user.name", "BB Integration Tests"],
   });
+  await runGit({
+    cwd: options.repoDir,
+    args: ["config", "commit.gpgSign", "false"],
+  });
+  await runGit({
+    cwd: options.repoDir,
+    args: ["config", "tag.gpgSign", "false"],
+  });
 
   for (const file of options.files ?? DEFAULT_REPO_FILES) {
     await createTestFile({
