@@ -18,7 +18,7 @@ import {
   type FocusEvent as ReactFocusEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type RefObject,
+  type Ref,
 } from "react";
 import type {
   ThreadRuntimeDisplayStatus,
@@ -704,6 +704,10 @@ function FollowUpPromptBoxWithComposer({
   );
   const positionKeeper = bottomAnchor?.positionKeeper ?? null;
   const stackRef = useRef<HTMLDivElement>(null);
+  const stackObservationRef = useRef<{
+    mutations: MutationObserver;
+    measured: boolean;
+  } | null>(null);
   const lastStackHeightRef = useRef(0);
   const [stackHeight, setStackHeight] = useState(0);
   const applyStackHeight = useCallback((measured: number) => {
@@ -714,27 +718,53 @@ function FollowUpPromptBoxWithComposer({
 
   useLayoutEffect(() => {
     const element = stackRef.current;
-    if (element) {
-      applyStackHeight(elasticStackHeight(element));
-    }
+    if (!element) return;
+    const observation = stackObservationRef.current;
+    const mutations = observation?.mutations.takeRecords().length ?? 1;
+    if (observation?.measured && mutations === 0) return;
+    if (observation) observation.measured = true;
+    applyStackHeight(elasticStackHeight(element));
   }, [applyStackHeight, leadingBanner, stack]);
 
-  useEffect(() => {
-    const element = stackRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    return observeSharedResize(element, {
-      read: (entry) =>
-        elasticStackHeight(
-          element,
-          entry === undefined ? undefined : observedBorderBoxBlockSize(entry),
-        ),
-      write: (measured) => {
-        if (lastStackHeightRef.current === measured) return;
-        flushSync(() => applyStackHeight(measured));
-        positionKeeper?.remeasure();
-      },
-    });
-  }, [applyStackHeight, positionKeeper]);
+  const observeStack = useCallback(
+    (element: HTMLDivElement | null) => {
+      stackRef.current = element;
+      if (!element || typeof ResizeObserver === "undefined") return;
+      const observation = {
+        mutations: new MutationObserver(() => {}),
+        measured: false,
+      };
+      observation.mutations.observe(element, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+      stackObservationRef.current = observation;
+      const unobserve = observeSharedResize(element, {
+        read: (entry) =>
+          elasticStackHeight(
+            element,
+            entry === undefined ? undefined : observedBorderBoxBlockSize(entry),
+          ),
+        write: (measured) => {
+          if (!element.isConnected) return;
+          if (lastStackHeightRef.current === measured) return;
+          flushSync(() => applyStackHeight(measured));
+          positionKeeper?.remeasure();
+        },
+      });
+      return () => {
+        unobserve();
+        observation.mutations.disconnect();
+        if (stackObservationRef.current === observation) {
+          stackObservationRef.current = null;
+        }
+        if (stackRef.current === element) stackRef.current = null;
+      };
+    },
+    [applyStackHeight, positionKeeper],
+  );
   const elasticTextareaMinHeight =
     stack === null && !leadingBanner
       ? FOLLOW_UP_PROMPT_BOX_DEFAULT_MIN_HEIGHT
@@ -903,7 +933,7 @@ function FollowUpPromptBoxWithComposer({
           showScrollToBottomButton={showScrollToBottomButton}
           leadingBanner={leadingBanner}
           stack={stack}
-          stackRef={stackRef}
+          stackRef={observeStack}
           onPointerDownCapture={handleComposerPointerDown}
         />
       }
@@ -920,7 +950,7 @@ interface DefaultFollowUpComposerProps {
   showScrollToBottomButton: boolean;
   leadingBanner?: ReactNode;
   stack: ReactNode | null;
-  stackRef: RefObject<HTMLDivElement | null>;
+  stackRef: Ref<HTMLDivElement>;
   onPointerDownCapture: (event: ReactPointerEvent) => void;
 }
 
