@@ -191,6 +191,27 @@ observer's batch before paint.
 - Check: `pnpm exec turbo run lint typecheck build --filter=@bb/app` and
   `pnpm exec turbo run test --filter=@bb/app -- src/components/promptbox/FollowUpPromptBox.test.tsx`.
 
+### source-code-cache-key
+
+`BbSourceCode` derives its default `@pierre/diffs` cache key from both `path`
+and `hashSourceContents(content)` when `cacheKey` is omitted, and
+`FilePreviewCode` forwards `file.cacheKey` without falling back to the bare
+filename `file.name`. This avoids `WorkerPoolManager.fileCache` collisions
+(stale lines or `FileRenderer.processFileResult: Line doesnt exist`) when
+callers such as `experimental_SourceCode` or `SkillDetailView` render multiple
+snippets sharing a path or basename. `BbSourceCode`'s target-line effect also
+depends on `renderedFileMountKey` so remounting a capped preview after a
+tail-only edit reapplies `data-bb-source-code-target-line`.
+
+- Upstream status: candidate (get-bb/bb#8591, get-bb/bb#8593). Drop once
+  upstream merges #8593.
+- Owned files: `apps/app/src/components/code/BbSourceCode.test.tsx`.
+- Upstream files: `apps/app/src/components/code/BbSourceCode.tsx`,
+  `apps/app/src/components/secondary-panel/FilePreview.tsx`,
+  `apps/app/src/components/secondary-panel/FilePreview.test.tsx`.
+- Check: `pnpm exec turbo run lint typecheck build --filter=@bb/app` and
+  `pnpm exec turbo run test --filter=@bb/app -- src/components/code/ src/components/secondary-panel/FilePreview.test.tsx`.
+
 ## Syncing with upstream
 
 `scripts/fork/sync` runs the whole sync. It prints nothing when
