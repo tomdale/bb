@@ -469,7 +469,9 @@ describe("ProjectDetailSettingsView", () => {
         return (
           <button
             type="button"
-            onClick={() => navigate("/settings/projects/proj_b")}
+            onClick={() => {
+              void navigate("/settings/projects/proj_b");
+            }}
           >
             Switch to Beta
           </button>
