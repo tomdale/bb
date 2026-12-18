@@ -17,6 +17,10 @@ import {
   createPluginService,
   type PluginService,
 } from "../../../src/services/plugins/plugin-service.js";
+import {
+  PluginToolCallRegistry,
+  setPluginToolCallRegistry,
+} from "../../../src/services/plugins/plugin-tool-calls.js";
 import { createNoopTelemetryService } from "../../../src/services/system/telemetry.js";
 import { seedThreadFixture } from "../../helpers/seed.js";
 import {
@@ -33,6 +37,9 @@ interface LifecycleControl {
   rpcEntered: (generation: number) => void;
   keptSignals: AbortSignal[];
   cliSignals: Array<{ generation: number; aborted: boolean }>;
+  toolEntered: (generation: number) => void;
+  toolSignals: Array<{ generation: number; aborted: boolean }>;
+  toolGate: Promise<void>;
   closed: Array<{ generation: number; code: number }>;
   availabilityCalls: number[];
   release: Promise<void>;
@@ -137,6 +144,25 @@ const fixture = `
       },
       async release() {},
     });
+    bb.agents.registerTool({
+      name: "lifecycle_probe",
+      description: "Test tool for reload drain.",
+      parameters: z.object({}),
+      async execute(_input: unknown, ctx: any) {
+        control.toolEntered(generation);
+        await new Promise<void>((resolve) => {
+          ctx.signal?.addEventListener("abort", () => resolve(), { once: true });
+          void control.toolGate.then(resolve);
+        });
+        control.toolSignals.push({
+          generation,
+          aborted: Boolean(ctx.signal?.aborted),
+        });
+        return {
+          content: [{ type: "text", text: "gen-" + generation }],
+        };
+      },
+    });
     bb.onDispose(() => control.disposeGate);
   }
 `;
@@ -151,6 +177,9 @@ function newControl(): { control: LifecycleControl; release: () => void } {
     rpcEntered: () => {},
     keptSignals: [],
     cliSignals: [],
+    toolEntered: () => {},
+    toolSignals: [],
+    toolGate: Promise.resolve(),
     closed: [],
     availabilityCalls: [],
     release: new Promise<void>((resolve) => {
@@ -510,6 +539,7 @@ describe("plugin instance lifecycle without cooperation", () => {
       appVersion: "0.9.0",
       loadTimeoutMs: 5_000,
       serviceStopTimeoutMs: 100,
+      toolCallDrainTimeoutMs: 150,
     });
     await service.installPath(join(workDir, "lifecycle"));
   });
@@ -627,5 +657,113 @@ describe("plugin instance lifecycle without cooperation", () => {
 
     await expect.poll(() => results).toEqual([false]);
     expect(status()).toMatchObject({ status: "running", statusDetail: null });
+  });
+
+  it("drains an in-flight non-detached agent tool call during reload before disposing the old instance", async () => {
+    const registry = new PluginToolCallRegistry({ logger: testLogger });
+    setPluginToolCallRegistry(registry);
+    try {
+      let releaseTool!: () => void;
+      control().toolGate = new Promise<void>((resolve) => {
+        releaseTool = resolve;
+      });
+      const entered = new Promise<number>((resolve) => {
+        control().toolEntered = resolve;
+      });
+      const found = service.findAgentTool("lifecycle_probe");
+      expect(found).toBeDefined();
+
+      const toolResponse = registry.run({
+        pluginId: found!.pluginId,
+        threadId: "thr_drain",
+        callId: "call_drain",
+        toolName: "lifecycle_probe",
+        roundTrip: new AbortController().signal,
+        invoke: (signal) =>
+          service.invokeAgentTool({
+            pluginId: found!.pluginId,
+            record: found!.record,
+            input: {},
+            ctx: {
+              threadId: "thr_drain",
+              projectId: "proj_drain",
+              callId: "call_drain",
+              signal,
+            },
+          }),
+        onDetachedResult: async () => undefined,
+      });
+      expect(await entered).toBe(1);
+
+      const reload = service.reload("lifecycle");
+      setTimeout(() => releaseTool(), 30);
+
+      await reload;
+      await expect(toolResponse).resolves.toEqual({
+        success: true,
+        contentItems: [{ type: "inputText", text: "gen-1" }],
+      });
+      expect(control().toolSignals).toEqual([
+        { generation: 1, aborted: false },
+      ]);
+      expect(
+        await service.runCliCommand("lifecycle", ["ping"], {}),
+      ).toMatchObject({ exitCode: 0, stdout: "2" });
+    } finally {
+      setPluginToolCallRegistry(undefined);
+    }
+  });
+
+  it("aborts a hung agent tool call once the reload drain window elapses", async () => {
+    const registry = new PluginToolCallRegistry({ logger: testLogger });
+    setPluginToolCallRegistry(registry);
+    try {
+      control().toolGate = new Promise<void>(() => undefined);
+      const entered = new Promise<number>((resolve) => {
+        control().toolEntered = resolve;
+      });
+      const found = service.findAgentTool("lifecycle_probe");
+      expect(found).toBeDefined();
+
+      const toolResponse = registry.run({
+        pluginId: found!.pluginId,
+        threadId: "thr_hung",
+        callId: "call_hung",
+        toolName: "lifecycle_probe",
+        roundTrip: new AbortController().signal,
+        invoke: (signal) =>
+          service.invokeAgentTool({
+            pluginId: found!.pluginId,
+            record: found!.record,
+            input: {},
+            ctx: {
+              threadId: "thr_hung",
+              projectId: "proj_hung",
+              callId: "call_hung",
+              signal,
+            },
+          }),
+        onDetachedResult: async () => undefined,
+      });
+      expect(await entered).toBe(1);
+
+      await service.reload("lifecycle");
+
+      await expect(toolResponse).resolves.toMatchObject({
+        success: false,
+        contentItems: [
+          {
+            type: "inputText",
+            text: expect.stringContaining("stopped before the call finished"),
+          },
+        ],
+      });
+      expect(control().toolSignals).toEqual([{ generation: 1, aborted: true }]);
+      expect(
+        await service.runCliCommand("lifecycle", ["ping"], {}),
+      ).toMatchObject({ exitCode: 0, stdout: "2" });
+    } finally {
+      setPluginToolCallRegistry(undefined);
+    }
   });
 });

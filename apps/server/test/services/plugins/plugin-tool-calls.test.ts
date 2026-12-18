@@ -304,4 +304,144 @@ describe("PluginToolCallRegistry", () => {
       textResponse('Tool "ask" failed: boom', false),
     );
   });
+
+  it("drains non-detached calls for one plugin before timeout without waiting on detached or other plugins' calls", async () => {
+    const registry = createRegistry();
+    const alphaCall = createDeferredPromise<ToolCallResponse>();
+    const alphaDetached = createDeferredPromise<ToolCallResponse>();
+    const betaCall = createDeferredPromise<ToolCallResponse>();
+
+    const alphaResponse = registry.run({
+      pluginId: "alpha",
+      threadId: "t1",
+      callId: "c1",
+      toolName: "work",
+      roundTrip: new AbortController().signal,
+      invoke: () => alphaCall.promise,
+      onDetachedResult: async () => undefined,
+    });
+    const detachedResponse = registry.run({
+      pluginId: "alpha",
+      threadId: "t2",
+      callId: "c2",
+      toolName: "ask",
+      roundTrip: new AbortController().signal,
+      invoke: () => {
+        detachActivePluginToolCallForUserInput();
+        return alphaDetached.promise;
+      },
+      onDetachedResult: async () => undefined,
+    });
+    await detachedResponse;
+
+    void registry.run({
+      pluginId: "beta",
+      threadId: "t3",
+      callId: "c3",
+      toolName: "other",
+      roundTrip: new AbortController().signal,
+      invoke: () => betaCall.promise,
+      onDetachedResult: async () => undefined,
+    });
+
+    let drainedResult: boolean | undefined;
+    const draining = registry.drainForPlugin("alpha", 5_000).then((value) => {
+      drainedResult = value;
+      return value;
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(drainedResult).toBeUndefined();
+
+    alphaCall.resolve(textResponse("done"));
+    await expect(alphaResponse).resolves.toEqual(textResponse("done"));
+    await expect(draining).resolves.toBe(true);
+    expect(registry.size).toBe(2);
+  });
+
+  it("stops waiting when a non-detached call detaches for user input", async () => {
+    const registry = createRegistry();
+    const ready = createDeferredPromise<void>();
+    const response = registry.run({
+      pluginId: "alpha",
+      threadId: "t1",
+      callId: "c1",
+      toolName: "ask",
+      roundTrip: new AbortController().signal,
+      invoke: async () => {
+        await ready.promise;
+        detachActivePluginToolCallForUserInput();
+        return new Promise<ToolCallResponse>(() => undefined);
+      },
+      onDetachedResult: async () => undefined,
+    });
+
+    const draining = registry.drainForPlugin("alpha", 5_000);
+    ready.resolve();
+    await expect(response).resolves.toEqual(
+      textResponse(PLUGIN_TOOL_CALL_AWAITING_USER_RESULT_TEXT),
+    );
+    await expect(draining).resolves.toBe(true);
+  });
+
+  it("returns false when a non-detached call outlives the drain deadline", async () => {
+    const registry = createRegistry();
+    const stuck = createDeferredPromise<ToolCallResponse>();
+    const response = registry.run({
+      pluginId: "alpha",
+      threadId: "t1",
+      callId: "c1",
+      toolName: "slow",
+      roundTrip: new AbortController().signal,
+      invoke: () => stuck.promise,
+      onDetachedResult: async () => undefined,
+    });
+
+    const draining = registry.drainForPlugin("alpha", 500);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(draining).resolves.toBe(false);
+
+    registry.abortForPlugin("alpha", "plugin-disposed");
+    await expect(response).resolves.toMatchObject({
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: expect.stringContaining("stopped before the call finished"),
+        },
+      ],
+    });
+  });
+
+  it("bounds draining to one deadline even when a second call starts mid-drain", async () => {
+    const registry = createRegistry();
+    const first = createDeferredPromise<ToolCallResponse>();
+    const second = createDeferredPromise<ToolCallResponse>();
+
+    void registry.run({
+      pluginId: "alpha",
+      threadId: "t1",
+      callId: "c1",
+      toolName: "first",
+      roundTrip: new AbortController().signal,
+      invoke: () => first.promise,
+      onDetachedResult: async () => undefined,
+    });
+
+    const draining = registry.drainForPlugin("alpha", 500);
+    await vi.advanceTimersByTimeAsync(300);
+
+    void registry.run({
+      pluginId: "alpha",
+      threadId: "t2",
+      callId: "c2",
+      toolName: "second",
+      roundTrip: new AbortController().signal,
+      invoke: () => second.promise,
+      onDetachedResult: async () => undefined,
+    });
+    first.resolve(textResponse("first-done"));
+
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(draining).resolves.toBe(false);
+  });
 });

@@ -109,7 +109,10 @@ import type {
 } from "./plugin-service-internal.js";
 import { createKeyedLock } from "../lib/async-deduper.js";
 import { runEventLoopWork } from "../system/event-loop-work.js";
-import { abortPluginToolCallsForPlugin } from "./plugin-tool-calls.js";
+import {
+  abortPluginToolCallsForPlugin,
+  drainPluginToolCallsForPlugin,
+} from "./plugin-tool-calls.js";
 import { buildCachedPluginServer } from "./plugin-server-cache.js";
 import { createPluginRpcCallerRegistry } from "./plugin-rpc-caller.js";
 import { ApiError } from "../../errors.js";
@@ -355,6 +358,7 @@ const DEFAULT_PREPARATION_TIMEOUT_MS = 60_000;
 const EARLIER_LOAD_STILL_WAITING =
   "an earlier load is still waiting on this plugin's files; reload it once they are readable";
 const DEFAULT_SERVICE_STOP_TIMEOUT_MS = 5_000;
+const DEFAULT_TOOL_CALL_DRAIN_TIMEOUT_MS = 5_000;
 const DEFAULT_SERVICE_RESTART_BASE_MS = 1_000;
 const SERVICE_RESTART_MAX_MS = 60_000;
 const SERVICE_HEALTHY_RESET_MS = 5 * 60_000;
@@ -445,6 +449,8 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
     deps.preparationTimeoutMs ?? DEFAULT_PREPARATION_TIMEOUT_MS;
   const serviceStopTimeoutMs =
     deps.serviceStopTimeoutMs ?? DEFAULT_SERVICE_STOP_TIMEOUT_MS;
+  const toolCallDrainTimeoutMs =
+    deps.toolCallDrainTimeoutMs ?? DEFAULT_TOOL_CALL_DRAIN_TIMEOUT_MS;
   const serviceRestartBaseMs =
     deps.serviceRestartBaseMs ?? DEFAULT_SERVICE_RESTART_BASE_MS;
 
@@ -2641,6 +2647,18 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
   async function disposePluginInstance(plugin: LoadedPlugin): Promise<void> {
     const id = plugin.pluginId;
     try {
+      if (!shuttingDown && toolCallDrainTimeoutMs > 0) {
+        const drained = await drainPluginToolCallsForPlugin(
+          id,
+          toolCallDrainTimeoutMs,
+        );
+        if (!drained) {
+          pluginLog.warn(
+            id,
+            `in-flight agent tool call(s) did not finish within ${toolCallDrainTimeoutMs}ms before dispose; aborting`,
+          );
+        }
+      }
       plugin.handle.closeWebSockets();
       plugin.stopping.abort();
       if (plugin.hostArtifact !== null && deps.disposePluginHost) {

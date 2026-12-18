@@ -193,6 +193,24 @@ observer's batch before paint.
 - Check: `pnpm exec turbo run lint typecheck build --filter=@bb/app` and
   `pnpm exec turbo run test --filter=@bb/app -- src/components/promptbox/FollowUpPromptBox.test.tsx`.
 
+### plugin-reload-drain
+
+Before the server disposes a plugin instance to reload or unload the plugin,
+it waits up to 5 seconds for that plugin's in-flight agent tool calls to
+finish or detach. Upstream aborts them at once, so reloading a plugin while an
+agent is calling one of its tools fails the call. Detached calls, such as those
+waiting on user input, do not hold up the dispose; calls still running when the
+window ends abort with the same failure response as before. Server shutdown
+skips the wait.
+
+- Upstream status: candidate.
+- Upstream files: `apps/server/src/services/plugins/plugin-runtime.ts`,
+  `plugin-service-internal.ts`, and `plugin-tool-calls.ts`, and the tests
+  `apps/server/test/services/plugins/plugin-instance-lifecycle.test.ts` and
+  `plugin-tool-calls.test.ts`.
+- Check: `pnpm exec turbo run typecheck --filter=@bb/server` and
+  `pnpm exec turbo run test --filter=@bb/server -- test/services/plugins/plugin-instance-lifecycle.test.ts test/services/plugins/plugin-tool-calls.test.ts`.
+
 ## Syncing with upstream
 
 `scripts/fork/sync` runs the whole sync. It prints nothing when
