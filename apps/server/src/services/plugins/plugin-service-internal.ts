@@ -138,6 +138,7 @@ export interface PluginServiceDeps {
   /** How long an install waits for `bb.onInstall` handlers. Defaults to 30s. */
   installHandlerTimeoutMs?: number;
   serviceStopTimeoutMs?: number;
+  toolCallDrainTimeoutMs?: number;
   serviceRestartBaseMs?: number;
   mentionSearchTimeoutMs?: number;
   mentionResolveTimeoutMs?: number;

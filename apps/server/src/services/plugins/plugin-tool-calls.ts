@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ToolCallResponse } from "@bb/domain";
 import type { ServerLogger } from "../../types.js";
+import { settledWithin } from "./plugin-time-box.js";
 
 export const PLUGIN_TOOL_CALL_AWAITING_USER_RESULT_TEXT =
   "The request is shown to the user. A successful result will arrive separately. Do not ask again or assume an answer. Continue independent work; if blocked, briefly say what you are waiting for and end your turn.";
@@ -32,6 +33,8 @@ interface TrackedPluginToolCall {
   toolName: string;
   abandon(by: PluginToolCallAbandonment, reason: string): void;
   detachWith(response: ToolCallResponse): void;
+  isDetached(): boolean;
+  settledOrDetached: Promise<void>;
 }
 
 const activeCall = new AsyncLocalStorage<TrackedPluginToolCall>();
@@ -79,9 +82,14 @@ export class PluginToolCallRegistry {
 
   run(args: RunPluginToolCallArgs): Promise<ToolCallResponse> {
     const controller = new AbortController();
+    let detached = false;
     let detachWith: (response: ToolCallResponse) => void = () => undefined;
     let abandon: (by: PluginToolCallAbandonment, reason: string) => void = () =>
       undefined;
+    let markSettledOrDetached!: () => void;
+    const settledOrDetached = new Promise<void>((resolve) => {
+      markSettledOrDetached = resolve;
+    });
     const tracked: TrackedPluginToolCall = {
       pluginId: args.pluginId,
       threadId: args.threadId,
@@ -89,11 +97,12 @@ export class PluginToolCallRegistry {
       toolName: args.toolName,
       abandon: (by, reason) => abandon(by, reason),
       detachWith: (response) => detachWith(response),
+      isDetached: () => detached,
+      settledOrDetached,
     };
     this.calls.add(tracked);
 
     return new Promise<ToolCallResponse>((resolve) => {
-      let detached = false;
       let settled = false;
       const abortRoundTrip = () => {
         controller.abort(args.roundTrip.reason);
@@ -102,6 +111,7 @@ export class PluginToolCallRegistry {
       detachWith = (response) => {
         if (settled || detached || controller.signal.aborted) return;
         detached = true;
+        markSettledOrDetached();
         args.roundTrip.removeEventListener("abort", abortRoundTrip);
         resolve(response);
       };
@@ -134,6 +144,7 @@ export class PluginToolCallRegistry {
       const finish = (): boolean => {
         if (settled) return false;
         settled = true;
+        markSettledOrDetached();
         args.roundTrip.removeEventListener("abort", abortRoundTrip);
         this.calls.delete(tracked);
         return true;
@@ -205,6 +216,28 @@ export class PluginToolCallRegistry {
     }
   }
 
+  async drainForPlugin(pluginId: string, timeoutMs: number): Promise<boolean> {
+    const activeNonDetached = () =>
+      [...this.calls].filter(
+        (call) => call.pluginId === pluginId && !call.isDetached(),
+      );
+    let pending = activeNonDetached();
+    if (pending.length === 0) return true;
+    if (timeoutMs <= 0) return false;
+    const deadline = Date.now() + timeoutMs;
+    while (pending.length > 0) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) return false;
+      const drained = await settledWithin(
+        Promise.all(pending.map((call) => call.settledOrDetached)),
+        remainingMs,
+      );
+      if (!drained) return false;
+      pending = activeNonDetached();
+    }
+    return true;
+  }
+
   abortForPlugin(pluginId: string, reason: string): void {
     for (const call of [...this.calls]) {
       if (call.pluginId === pluginId) call.abandon("plugin", reason);
@@ -246,6 +279,15 @@ export function abortPluginToolCallsForThreads(
   reason: string,
 ): void {
   registry?.abortForThreads(threadIds, reason);
+}
+
+export function drainPluginToolCallsForPlugin(
+  pluginId: string,
+  timeoutMs: number,
+): Promise<boolean> {
+  return registry
+    ? registry.drainForPlugin(pluginId, timeoutMs)
+    : Promise.resolve(true);
 }
 
 export function abortPluginToolCallsForPlugin(
